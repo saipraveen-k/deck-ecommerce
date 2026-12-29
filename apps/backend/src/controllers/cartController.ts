@@ -32,6 +32,9 @@ export const addToCart = async (req: AuthRequest, res: Response) => {
     try {
         const userId = req.user.userId;
         const { variantId, quantity } = req.body;
+        if (!Number.isInteger(Number(quantity)) || Number(quantity) < 1) {
+            return res.status(400).json({ message: 'Quantity must be a whole number above 0' });
+        }
 
         let cart = await prisma.cart.findUnique({ where: { userId } });
         if (!cart) {
@@ -69,6 +72,9 @@ export const updateCartItem = async (req: AuthRequest, res: Response) => {
     try {
         const userId = req.user.userId;
         const { itemId, quantity } = req.body;
+        if (!Number.isInteger(Number(quantity))) {
+            return res.status(400).json({ message: 'Quantity must be a whole number' });
+        }
 
         const cart = await prisma.cart.findUnique({ where: { userId } });
         if (!cart) return res.status(404).json({ message: 'Cart not found' });

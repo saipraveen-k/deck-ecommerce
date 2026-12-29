@@ -1,11 +1,19 @@
+import 'dotenv/config';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import speakeasy from 'speakeasy';
 import QRCode from 'qrcode';
 
 const SALT_ROUNDS = 10;
-const JWT_SECRET = (process.env.JWT_SECRET || 'supersecretkey') as string;
-const ADMIN_JWT_SECRET = (process.env.ADMIN_JWT_SECRET || 'superadminsecretkey') as string;
+
+// No fallbacks: a default in a public repo would let anyone sign an admin token.
+const required = (name: string): string => {
+    const value = process.env[name];
+    if (!value) throw new Error(`${name} is not set. Add it to your .env file.`);
+    return value;
+};
+const JWT_SECRET = required('JWT_SECRET');
+const ADMIN_JWT_SECRET = required('ADMIN_JWT_SECRET');
 
 // Password Hashing
 export const hashPassword = async (password: string) => {

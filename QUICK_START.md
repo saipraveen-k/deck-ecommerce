@@ -19,8 +19,8 @@ Ensure **PostgreSQL** is running. Create a database name `deck_ecommerce`.
    ```bash
    # Create .env file
    DATABASE_URL="postgresql://postgres:password@localhost:5432/deck_ecommerce"
-   JWT_SECRET="secret"
-   ADMIN_JWT_SECRET="admin_secret"
+   JWT_SECRET="a long random value"
+   ADMIN_JWT_SECRET="a different long random value"
    RAZORPAY_KEY_ID="rzp_test_..."
    RAZORPAY_KEY_SECRET="rzp_secret"
    ```

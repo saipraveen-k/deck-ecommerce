@@ -41,7 +41,8 @@ services:
       NODE_ENV: development
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/deck-store
       REDIS_URL: redis://redis:6379
-      JWT_SECRET: ${JWT_SECRET:-your_super_secret_jwt_key_here}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:?set ADMIN_JWT_SECRET in .env}
       COOKIE_SECRET: ${COOKIE_SECRET:-your_super_secret_cookie_key_here}
       STORE_URL: http://localhost:3000
       ADMIN_URL: http://localhost:9000
