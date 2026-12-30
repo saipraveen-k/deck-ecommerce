@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { useAuthStore } from '@/store/useAuthStore';
 
 /**
  * Shared API client for the Express backend (apps/backend).
@@ -14,14 +15,8 @@ const api = axios.create({
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    // Session expired or not logged in: clear the cached user so the UI shows logged-out state
-    if (error.response?.status === 401 && typeof window !== 'undefined') {
-      try {
-        localStorage.removeItem('deck-auth');
-      } catch {
-        /* storage unavailable */
-      }
-    }
+    // The session has ended, so stop showing the customer as signed in
+    if (error.response?.status === 401) useAuthStore.getState().logout();
     return Promise.reject(error);
   },
 );

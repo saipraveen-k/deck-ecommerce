@@ -1,106 +1,87 @@
 'use client';
 
+import { Suspense, useEffect } from 'react';
 import Link from 'next/link';
-import { useState } from 'react';
-import { Menu, X, ShoppingCart, User, Search } from 'lucide-react';
-import { useCartStore } from '@/store/cart';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { Search, ShoppingBag, User } from 'lucide-react';
+import { countItems, useCart } from '@/store/cart';
+import { useSession } from '@/store/useAuthStore';
+
+const DEPARTMENTS = ['Women', 'Men', 'Kids'];
+
+function Departments() {
+  const current = useSearchParams().get('for');
+  return (
+    <nav aria-label="Departments" className="flex gap-1">
+      {DEPARTMENTS.map((name) => (
+        <Link
+          key={name}
+          href={`/?for=${name}`}
+          aria-current={current === name ? 'page' : undefined}
+          className="rounded-full px-3 py-2 font-medium hover:bg-sky aria-[current]:bg-navy aria-[current]:text-white"
+        >
+          {name}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+function SearchBox() {
+  const router = useRouter();
+  const term = useSearchParams().get('q') ?? '';
+  return (
+    <form
+      key={term}
+      role="search"
+      className="relative w-full md:w-64"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const q = String(new FormData(e.currentTarget).get('q')).trim();
+        router.push(q ? `/?q=${encodeURIComponent(q)}` : '/');
+      }}
+    >
+      <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate" />
+      <input name="q" type="search" defaultValue={term} aria-label="Search products" placeholder="Search products" className="field h-11 rounded-full py-0 pl-9" />
+    </form>
+  );
+}
 
 export function Header() {
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const { items } = useCartStore();
+  const { signedIn, user } = useSession();
+  const { items, refresh, clear } = useCart();
+  const pathname = usePathname();
+  const count = countItems(items);
 
-  const cartItemsCount = items.reduce((total, item) => total + item.quantity, 0);
+  useEffect(() => {
+    if (signedIn) refresh().catch(() => {});
+    else clear();
+  }, [signedIn, refresh, clear]);
 
-  const navigation = [
-    { name: 'Home', href: '/' },
-    { name: 'Shop', href: '/products' },
-    { name: 'Men', href: '/collections/men' },
-    { name: 'Women', href: '/collections/women' },
-    { name: 'Accessories', href: '/collections/accessories' },
-    { name: 'About', href: '/about' },
-    { name: 'Contact', href: '/contact' },
-  ];
+  if (pathname.startsWith('/admin') || pathname === '/deck-control') return null;
 
   return (
-    <header className="bg-white shadow-sm sticky top-0 z-50">
-      <div className="container">
-        <div className="flex items-center justify-between h-16">
-          {/* Logo */}
-          <Link href="/" className="flex items-center space-x-2">
-            <div className="w-8 h-8 bg-primary rounded-full flex items-center justify-center">
-              <span className="text-white font-bold text-sm">D</span>
-            </div>
-            <span className="text-xl font-heading font-semibold text-primary">
-              Deck
-            </span>
-          </Link>
-
-          {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center space-x-8">
-            {navigation.map((item) => (
-              <Link
-                key={item.name}
-                href={item.href}
-                className="nav-link"
-              >
-                {item.name}
-              </Link>
-            ))}
-          </nav>
-
-          {/* Right Actions */}
-          <div className="flex items-center space-x-4">
-            {/* Search */}
-            <button className="p-2 text-gray-600 hover:text-primary transition-colors">
-              <Search className="w-5 h-5" />
-            </button>
-
-            {/* User Account */}
-            <Link href="/account" className="p-2 text-gray-600 hover:text-primary transition-colors">
-              <User className="w-5 h-5" />
-            </Link>
-
-            {/* Cart */}
-            <Link href="/cart" className="p-2 text-gray-600 hover:text-primary transition-colors relative">
-              <ShoppingCart className="w-5 h-5" />
-              {cartItemsCount > 0 && (
-                <span className="absolute -top-1 -right-1 bg-accent text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
-                  {cartItemsCount}
-                </span>
-              )}
-            </Link>
-
-            {/* Mobile Menu Button */}
-            <button
-              className="md:hidden p-2 text-gray-600 hover:text-primary transition-colors"
-              onClick={() => setIsMenuOpen(!isMenuOpen)}
-            >
-              {isMenuOpen ? (
-                <X className="w-6 h-6" />
-              ) : (
-                <Menu className="w-6 h-6" />
-              )}
-            </button>
-          </div>
+    <header className="sticky top-0 z-40 bg-white shadow-[0_1px_0_#0A246322]">
+      <div className="wrap flex flex-wrap items-center gap-x-6 gap-y-2 py-3">
+        <Link href="/" className="order-1 text-3xl font-extrabold leading-none tracking-tight" style={{ fontStretch: '125%' }}>
+          Deck
+        </Link>
+        <div className="order-4 -ml-3 md:order-2 md:ml-0">
+          <Suspense><Departments /></Suspense>
         </div>
-
-        {/* Mobile Navigation */}
-        {isMenuOpen && (
-          <div className="md:hidden border-t border-gray-200">
-            <div className="px-2 pt-2 pb-3 space-y-1">
-              {navigation.map((item) => (
-                <Link
-                  key={item.name}
-                  href={item.href}
-                  className="block px-3 py-2 text-base font-medium text-gray-700 hover:text-primary hover:bg-gray-50 rounded-md"
-                  onClick={() => setIsMenuOpen(false)}
-                >
-                  {item.name}
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
+        <div className="order-5 w-full md:order-3 md:ml-auto md:w-auto">
+          <Suspense><SearchBox /></Suspense>
+        </div>
+        <div className="order-3 ml-auto flex items-center gap-1 md:order-4 md:ml-0">
+          <Link href={signedIn ? '/profile' : '/deck-login'} className="flex h-11 items-center gap-2 rounded-full px-3 font-medium hover:bg-sky">
+            <User aria-hidden className="h-5 w-5" />
+            <span className="max-w-28 truncate">{user ? user.name.split(' ')[0] : 'Sign in'}</span>
+          </Link>
+          <Link href="/cart" className="flex h-11 items-center gap-2 rounded-full px-3 font-medium hover:bg-sky" aria-label={`Cart, ${count} ${count === 1 ? 'item' : 'items'}`}>
+            <ShoppingBag aria-hidden className="h-5 w-5" />
+            {count > 0 && <span className="min-w-6 rounded-full bg-gold px-1.5 text-center text-sm font-bold leading-6">{count}</span>}
+          </Link>
+        </div>
       </div>
     </header>
   );

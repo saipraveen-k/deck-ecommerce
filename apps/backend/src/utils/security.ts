@@ -33,13 +33,19 @@ export const verifyToken = (token: string) => {
     return jwt.verify(token, JWT_SECRET);
 };
 
-export const generateAdminToken = (payload: any) => {
-    return jwt.sign(payload, ADMIN_JWT_SECRET, { expiresIn: '15m' } as jwt.SignOptions);
-};
+export const generateAdminToken = (payload: { userId: number; role: string }) =>
+    jwt.sign(payload, ADMIN_JWT_SECRET, { expiresIn: '15m', audience: 'admin' });
 
 export const verifyAdminToken = (token: string) => {
-    return jwt.verify(token, ADMIN_JWT_SECRET);
+    return jwt.verify(token, ADMIN_JWT_SECRET, { audience: 'admin' });
 };
+
+// Proves the password step was passed. It opens nothing on its own: the authenticator code comes next.
+export const generateLoginToken = (userId: number) =>
+    jwt.sign({ userId }, ADMIN_JWT_SECRET, { expiresIn: '5m', audience: 'admin-code' });
+
+export const verifyLoginToken = (token: string) =>
+    (jwt.verify(token, ADMIN_JWT_SECRET, { audience: 'admin-code' }) as { userId: number }).userId;
 
 // 2FA
 export const generate2FASecret = (email: string) => {

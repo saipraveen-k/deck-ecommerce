@@ -1,32 +1,36 @@
-'use client';
-
-import Image from 'next/image';
 import Link from 'next/link';
+import { formatPrice, type Product } from '@/lib/shop';
 
-interface ProductCardProps {
-    product: any;
+/* Product pictures can come from any address an admin enters, so next/image can't be used here. */
+/* eslint-disable @next/next/no-img-element */
+
+export function ProductImage({ product, className = '' }: { product: Pick<Product, 'images'>; className?: string }) {
+  const src = product.images?.[0]?.imageUrl;
+  return src
+    ? <img src={src} alt="" className={`aspect-[4/5] w-full object-cover ${className}`} />
+    : <div className={`canvas aspect-[4/5] w-full ${className}`} />;
 }
 
-export default function ProductCard({ product }: ProductCardProps) {
-    const mainImage = product.images[0]?.imageUrl || 'https://via.placeholder.com/400x600?text=No+Image';
-    const price = product.variants[0]?.price || '0.00';
+export function Price({ price, mrp }: { price: string; mrp: string }) {
+  return (
+    <span className="tabular-nums">
+      <span className="font-semibold">{formatPrice(price)}</span>
+      {Number(mrp) > Number(price) && <> <s className="text-slate"><span className="sr-only">was </span>{formatPrice(mrp)}</s></>}
+    </span>
+  );
+}
 
-    return (
-        <Link href={`/product/${product.id}`} className="group block">
-            <div className="relative aspect-[3/4] overflow-hidden bg-gray-100 mb-4">
-                <img
-                    src={mainImage}
-                    alt={product.name}
-                    className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500 ease-in-out"
-                />
-                {product.status === 'DRAFT' && (
-                    <div className="absolute top-2 right-2 bg-yellow-400 text-xs font-bold px-2 py-1">DRAFT</div>
-                )}
-            </div>
+export default function ProductCard({ product }: { product: Product }) {
+  const variant = product.variants[0];
+  const soldOut = product.variants.every((v) => v.stock <= 0);
 
-            <h3 className="text-sm font-bold uppercase tracking-wide mb-1 group-hover:underline">{product.name}</h3>
-            <p className="text-xs text-gray-500 mb-2">{product.gender} / {product.category}</p>
-            <p className="font-mono text-sm">₹{price}</p>
-        </Link>
-    );
+  return (
+    <Link href={`/product/${product.id}`} className="group block">
+      <div className="overflow-hidden rounded-lg">
+        <ProductImage product={product} className={soldOut ? 'opacity-50' : ''} />
+      </div>
+      <h3 className="mt-3 font-semibold leading-snug underline-offset-4 group-hover:underline">{product.name}</h3>
+      <p className="mt-0.5">{soldOut ? 'Sold out' : variant && <Price {...variant} />}</p>
+    </Link>
+  );
 }

@@ -9,11 +9,11 @@ export const getCart = async (req: AuthRequest, res: Response) => {
             where: { userId },
             include: {
                 items: {
+                    orderBy: { id: 'asc' },
                     include: {
                         variant: {
                             include: {
-                                product: true,
-                                images: true
+                                product: { include: { images: { orderBy: { position: 'asc' } } } }
                             }
                         }
                     }
@@ -36,16 +36,20 @@ export const addToCart = async (req: AuthRequest, res: Response) => {
             return res.status(400).json({ message: 'Quantity must be a whole number above 0' });
         }
 
-        let cart = await prisma.cart.findUnique({ where: { userId } });
-        if (!cart) {
-            cart = await prisma.cart.create({ data: { userId } });
-        }
+        const variant = await prisma.productVariant.findFirst({
+            where: { id: Number(variantId) || 0, status: 'ACTIVE', product: { status: 'ACTIVE' } }
+        });
+        if (!variant) return res.status(404).json({ message: 'This item is no longer available' });
+
+        const cart = await prisma.cart.upsert({ where: { userId }, create: { userId }, update: {} });
 
         const existingItem = await prisma.cartItem.findFirst({
             where: { cartId: cart.id, variantId: Number(variantId) }
         });
 
-        // Check stock logic could be added here
+        if ((existingItem?.quantity ?? 0) + Number(quantity) > variant.stock) {
+            return res.status(409).json({ message: `Only ${variant.stock} left in this size` });
+        }
 
         if (existingItem) {
             await prisma.cartItem.update({

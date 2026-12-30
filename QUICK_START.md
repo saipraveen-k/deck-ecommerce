@@ -23,11 +23,12 @@ Ensure **PostgreSQL** is running. Create a database name `deck_ecommerce`.
    ADMIN_JWT_SECRET="a different long random value"
    RAZORPAY_KEY_ID="rzp_test_..."
    RAZORPAY_KEY_SECRET="rzp_secret"
+   ADMIN_EMAIL="you@example.com"
+   ADMIN_PASSWORD="at least 12 characters"
    ```
 4. Initialize Database:
    ```bash
-   npx prisma generate
-   npx prisma migrate dev --name init
+   npm run setup   # creates the tables and adds eight sample products
    ```
 5. Start Server:
    ```bash
@@ -62,10 +63,7 @@ Since the Admin login is hidden:
 1. Go to Login Page (`/deck-login`).
 2. Press `CTRL + ALT + A` on your keyboard.
 3. You will be redirected to `/deck-control`.
-4. (First time) You need an admin user in DB. You can manually update a customer user to 'ADMIN' role in database.
-   ```sql
-   UPDATE users SET role = 'ADMIN' WHERE email = 'your@email.com';
-   ```
+4. (First time) `npm run setup` adds an admin from `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `apps/backend/.env`.
 5. Login with email/password.
 6. Scan QR Code with Google Authenticator Application.
 7. Enter OTP to access Dashboard.

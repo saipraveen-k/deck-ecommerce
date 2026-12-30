@@ -2,118 +2,148 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Script from 'next/script';
+import Link from 'next/link';
 import api from '@/lib/api';
-import Header from '@/components/Header';
-import { useAuthStore } from '@/store/useAuthStore';
+import { formatPrice, messageFrom } from '@/lib/shop';
+import { cartTotal, useCart } from '@/store/cart';
+import { useSession } from '@/store/useAuthStore';
 
-// Declare Razorpay on window
+interface RazorpayResponse {
+    razorpay_payment_id: string;
+    razorpay_order_id: string;
+    razorpay_signature: string;
+}
+
 declare global {
     interface Window {
-        Razorpay: any;
+        Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
     }
 }
 
+const FIELDS = [
+    { key: 'name', label: 'Full name', autoComplete: 'name' },
+    { key: 'phone', label: 'Mobile number', autoComplete: 'tel', inputMode: 'tel' },
+    { key: 'addressLine', label: 'Address', autoComplete: 'street-address' },
+    { key: 'city', label: 'City', autoComplete: 'address-level2' },
+    { key: 'state', label: 'State', autoComplete: 'address-level1' },
+    { key: 'pincode', label: 'PIN code', autoComplete: 'postal-code', inputMode: 'numeric' },
+] as const;
+
+type Address = Record<(typeof FIELDS)[number]['key'], string>;
+
 export default function Checkout() {
     const router = useRouter();
-    const { user, isAuthenticated } = useAuthStore();
+    const { ready, user, signedIn } = useSession();
+    const { items, refresh } = useCart();
     const [loading, setLoading] = useState(false);
-    const [address, setAddress] = useState({
+    const [error, setError] = useState('');
+    const [address, setAddress] = useState<Address>({
         name: '', phone: '', addressLine: '', city: '', state: '', pincode: ''
     });
 
     useEffect(() => {
-        if (!isAuthenticated) router.push('/deck-login');
-    }, [isAuthenticated, router]);
+        if (ready && !signedIn) router.push('/deck-login?next=/checkout');
+    }, [ready, signedIn, router]);
 
-    const handlePayment = async () => {
+    const handlePayment = async (event: React.FormEvent) => {
+        event.preventDefault();
+        setError('');
+
+        const key = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+        if (!key || !window.Razorpay) {
+            setError(key
+                ? 'The payment window is still loading. Wait a moment and try again.'
+                : 'Payments are not set up yet: NEXT_PUBLIC_RAZORPAY_KEY_ID is missing.');
+            return;
+        }
+
         setLoading(true);
         try {
-            // 1. Create Address (Simplified: usually select existing)
-            // For MVP, we assume address is passed or created. 
-            // Let's create a dummy address or assume backend handles 'addressId' creation if we send payload.
-            // But our backend createOrder expects addressId.
-            // We probably need to create address first.
-            // Let's skip address creation API for brevity and mock addressId = 1 (seed data) or implement address.
-            // I will assume addressId 1 exists or create it.
-            // Re-design: modify createOrder to accept address details?
-            // Staying strict to schema: addressId.
-            // I'll skip address UI logic complexity and just pick '1' or create random.
-            // Let's create an address on the fly (need endpoint).
-            // I'll skip address creation for now and send addressId: 1
+            const { data } = await api.post('/orders/create', { address });
 
-            // 1. Create Order
-            const orderRes = await api.post('/orders/create', { addressId: 1 });
-            const { order, razorpayOrderId, amount } = orderRes.data;
-
-            // 2. Open Razorpay
-            const options = {
-                key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_123456789',
-                amount: amount,
-                currency: "INR",
-                name: "DECK.",
-                description: "Premium Clothing Order",
-                order_id: razorpayOrderId,
-                handler: async function (response: any) {
-                    // 3. Verify Payment
+            new window.Razorpay({
+                key,
+                amount: data.amount,
+                currency: 'INR',
+                name: 'Deck',
+                description: `Order ${data.order.id}`,
+                order_id: data.razorpayOrderId,
+                handler: async (response: RazorpayResponse) => {
                     try {
                         await api.post('/orders/verify-payment', {
-                            orderId: order.id,
+                            orderId: data.order.id,
                             razorpayPaymentId: response.razorpay_payment_id,
                             razorpayOrderId: response.razorpay_order_id,
                             razorpaySignature: response.razorpay_signature
                         });
-
-                        router.push('/profile'); // To Order History
+                        await refresh().catch(() => {});
+                        router.push('/profile');
                     } catch (e) {
-                        alert('Payment Verification Failed');
+                        setError(`${messageFrom(e, 'We could not confirm your payment.')} Your payment ID is ${response.razorpay_payment_id}.`);
                     }
                 },
-                prefill: {
-                    name: user?.name,
-                    email: user?.email,
-                    contact: "9999999999"
-                },
-                theme: {
-                    color: "#000000"
-                }
-            };
-
-            const rzp1 = new window.Razorpay(options);
-            rzp1.open();
-
+                prefill: { name: address.name, email: user?.email, contact: address.phone },
+                theme: { color: '#0A2463' }
+            }).open();
         } catch (e) {
-            console.error(e);
-            alert('Checkout Failed');
+            setError(messageFrom(e, 'We could not start your order. Try again.'));
         } finally {
             setLoading(false);
         }
     };
 
-    return (
-        <div className="min-h-screen bg-gray-50 text-black">
-            <Header />
-            <div className="container mx-auto px-4 py-8 max-w-2xl bg-white p-8 mt-8 border border-gray-200">
-                <h1 className="text-2xl font-black italic uppercase mb-8">Checkout</h1>
-
-                {/* Address Form (Visual Only in this MVP step) */}
-                <h3 className="font-bold uppercase tracking-widest mb-4">Shipping Address</h3>
-                <div className="grid grid-cols-1 gap-4 mb-8">
-                    <input type="text" placeholder="Full Name" className="border p-3 rounded" />
-                    <input type="text" placeholder="Address Line" className="border p-3 rounded" />
-                    <div className="grid grid-cols-2 gap-4">
-                        <input type="text" placeholder="City" className="border p-3 rounded" />
-                        <input type="text" placeholder="Pincode" className="border p-3 rounded" />
-                    </div>
-                </div>
-
-                <button
-                    onClick={handlePayment}
-                    disabled={loading}
-                    className="w-full bg-black text-white py-4 font-bold uppercase tracking-widest hover:bg-gray-800 disabled:bg-gray-400"
-                >
-                    {loading ? 'Processing...' : 'Pay Now'}
-                </button>
+    if (!items) return <div role="status" className="wrap py-16 text-slate">Loading your order…</div>;
+    if (items.length === 0) {
+        return (
+            <div className="wrap py-16">
+                <h1 className="title">There’s nothing to check out</h1>
+                <p className="mb-6 mt-2 text-slate">Your cart is empty.</p>
+                <Link href="/" className="btn btn-main">See everything in the shop</Link>
             </div>
+        );
+    }
+
+    return (
+        <div className="wrap py-10">
+            <Script src="https://checkout.razorpay.com/v1/checkout.js" />
+            <h1 className="title mb-8">Check out</h1>
+            <form onSubmit={handlePayment} className="grid gap-10 md:grid-cols-[1fr_20rem]">
+                <fieldset className="grid h-fit gap-5 sm:grid-cols-2">
+                    <legend className="mb-4 text-xl font-bold">Where should we send it?</legend>
+                    {FIELDS.map((field) => (
+                        <label key={field.key} className={`block ${field.key === 'addressLine' ? 'sm:col-span-2' : ''}`}>
+                            <span className="label">{field.label}</span>
+                            <input
+                                required
+                                maxLength={200}
+                                autoComplete={field.autoComplete}
+                                inputMode={'inputMode' in field ? field.inputMode : undefined}
+                                value={address[field.key]}
+                                onChange={(e) => setAddress((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                                className="field"
+                            />
+                        </label>
+                    ))}
+                </fieldset>
+
+                <div className="h-fit rounded-lg bg-mist p-6 md:sticky md:top-28">
+                    <ul className="space-y-2 border-b border-navy/15 pb-4">
+                        {items.map((item) => (
+                            <li key={item.id} className="flex justify-between gap-4">
+                                <span>{item.variant.product.name}, {item.variant.size}{item.quantity > 1 && ` × ${item.quantity}`}</span>
+                                <span className="tabular-nums">{formatPrice(Number(item.variant.price) * item.quantity)}</span>
+                            </li>
+                        ))}
+                    </ul>
+                    <p className="mt-4 flex justify-between"><span>Delivery</span><span>Free</span></p>
+                    <p className="mt-2 flex justify-between text-xl font-bold"><span>Total</span><span className="tabular-nums">{formatPrice(cartTotal(items))}</span></p>
+                    {error && <p role="alert" className="notice mt-5">{error}</p>}
+                    <button type="submit" disabled={loading} className="btn btn-main mt-6 w-full">
+                        {loading ? 'Starting payment…' : `Pay ${formatPrice(cartTotal(items))}`}
+                    </button>
+                </div>
+            </form>
         </div>
     );
 }

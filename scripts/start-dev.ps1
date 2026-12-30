@@ -7,7 +7,7 @@ try {
     $nodeVersion = node --version
     Write-Host "✅ Node.js found: $nodeVersion" -ForegroundColor Green
 } catch {
-    Write-Host "❌ Node.js is not installed. Please install Node.js 18+ first." -ForegroundColor Red
+    Write-Host "❌ Node.js is not installed. Please install Node.js 20.19+ first." -ForegroundColor Red
     exit 1
 }
 
@@ -39,8 +39,8 @@ Write-Host "🛠️  Development Commands:" -ForegroundColor Cyan
 Write-Host "   Stop frontend: Stop-Job -Name Job1" -ForegroundColor White
 Write-Host "   View logs: Receive-Job -Name Job1" -ForegroundColor White
 Write-Host ""
-Write-Host "📝 Note: Backend requires PostgreSQL and Redis services." -ForegroundColor Yellow
-Write-Host "   Install Docker and run 'docker compose up -d postgres redis'" -ForegroundColor Yellow
+Write-Host "📝 Note: Backend requires PostgreSQL." -ForegroundColor Yellow
+Write-Host "   Install Docker and run 'docker compose up -d postgres'" -ForegroundColor Yellow
 Write-Host ""
 
 # Keep the script running

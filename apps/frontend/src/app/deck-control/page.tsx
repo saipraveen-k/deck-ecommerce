@@ -1,134 +1,79 @@
 'use client';
 
+/* The QR code is a data address made by the server, so next/image has nothing to optimise. */
+/* eslint-disable @next/next/no-img-element */
+
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import api from '@/lib/api';
+import { messageFrom } from '@/lib/shop';
 import { useAuthStore } from '@/store/useAuthStore';
 
 export default function AdminLogin() {
-    const router = useRouter();
-    const login = useAuthStore((state) => state.login);
+  const router = useRouter();
+  const login = useAuthStore((state) => state.login);
+  const [loginToken, setLoginToken] = useState('');
+  const [qrCode, setQrCode] = useState('');
+  const [secret, setSecret] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
-    const [step, setStep] = useState<'CREDENTIALS' | '2FA_SETUP' | '2FA_VERIFY'>('CREDENTIALS');
-    const [email, setEmail] = useState('');
-    const [password, setPassword] = useState('');
-    const [otp, setOtp] = useState('');
-    const [userId, setUserId] = useState<number | null>(null);
-    const [qrCode, setQrCode] = useState('');
-    const [error, setError] = useState('');
+  const attempt = (work: (values: Record<string, string>) => Promise<void>) => async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const values = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+    setError('');
+    setBusy(true);
+    try {
+      await work(values);
+    } catch (err) {
+      setError(messageFrom(err, 'We couldn’t sign you in. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
 
-    const handleCredentials = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setError('');
-        try {
-            const res = await api.post('/auth/admin-login', { email, password });
+  const checkPassword = attempt(async (values) => {
+    const { data } = await api.post('/auth/admin-login', values);
+    if (data.step === '2fa_setup_needed') {
+      const setup = await api.post('/auth/admin-2fa-setup', { loginToken: data.loginToken });
+      setQrCode(setup.data.qrCode);
+      setSecret(setup.data.secret);
+    }
+    setLoginToken(data.loginToken);
+  });
 
-            if (res.data.step === '2fa_required') {
-                setUserId(res.data.userId);
-                setStep('2FA_VERIFY');
-            } else if (res.data.step === '2fa_setup_needed') {
-                // Trigger setup
-                setUserId(res.data.userId);
-                const setupRes = await api.post('/auth/admin-2fa-setup', { userId: res.data.userId });
-                setQrCode(setupRes.data.qrCode);
-                setStep('2FA_SETUP');
-            }
-        } catch (err: any) {
-            setError(err.response?.data?.message || 'Login failed');
-        }
-    };
+  const checkCode = attempt(async ({ code }) => {
+    const { data } = await api.post('/auth/admin-verify', { loginToken, token: code.replace(/\s/g, '') });
+    login(data.user);
+    router.push('/admin/dashboard');
+  });
 
-    const handleVerify = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setError('');
-        try {
-            const res = await api.post('/auth/admin-verify', { userId, token: otp });
-            // Success
-            // Decode token to get user info if needed, or just set generic admin user
-            login({ id: userId!, name: 'Admin', email, role: 'ADMIN' });
-            router.push('/admin/dashboard');
-        } catch (err: any) {
-            setError(err.response?.data?.message || 'Verification failed');
-        }
-    };
-
-    return (
-        <div className="flex min-h-screen items-center justify-center bg-black text-white font-mono">
-            <div className="w-full max-w-md p-8 border border-gray-800 rounded-lg bg-gray-900">
-                <h1 className="text-2xl mb-6 text-center text-red-500 font-bold">DECK CONTROL</h1>
-
-                {error && <p className="mb-4 text-red-500 text-sm text-center">{error}</p>}
-
-                {step === 'CREDENTIALS' && (
-                    <form onSubmit={handleCredentials} className="space-y-4">
-                        <div>
-                            <label className="block text-xs uppercase tracking-wider mb-1">Email</label>
-                            <input
-                                type="email"
-                                value={email}
-                                onChange={e => setEmail(e.target.value)}
-                                className="w-full bg-gray-800 border border-gray-700 p-2 rounded focus:outline-none focus:border-red-500"
-                                required
-                            />
-                        </div>
-                        <div>
-                            <label className="block text-xs uppercase tracking-wider mb-1">Password</label>
-                            <input
-                                type="password"
-                                value={password}
-                                onChange={e => setPassword(e.target.value)}
-                                className="w-full bg-gray-800 border border-gray-700 p-2 rounded focus:outline-none focus:border-red-500"
-                                required
-                            />
-                        </div>
-                        <button type="submit" className="w-full bg-red-600 hover:bg-red-700 text-white p-2 rounded font-bold">
-                            ACCESS
-                        </button>
-                    </form>
-                )}
-
-                {step === '2FA_SETUP' && (
-                    <div className="text-center">
-                        <p className="mb-4 text-sm">Scan this QR code with Google Authenticator</p>
-                        {qrCode && <img src={qrCode} alt="QR Code" className="mx-auto mb-4 border-4 border-white" />}
-                        <form onSubmit={handleVerify} className="space-y-4">
-                            <input
-                                type="text"
-                                placeholder="Enter 6-digit code"
-                                value={otp}
-                                onChange={e => setOtp(e.target.value)}
-                                className="w-full bg-gray-800 border border-gray-700 p-2 rounded text-center text-xl tracking-widest"
-                                maxLength={6}
-                                required
-                            />
-                            <button type="submit" className="w-full bg-green-600 hover:bg-green-700 text-white p-2 rounded font-bold">
-                                VERIFY & ENABLE
-                            </button>
-                        </form>
-                    </div>
-                )}
-
-                {step === '2FA_VERIFY' && (
-                    <form onSubmit={handleVerify} className="space-y-6">
-                        <div className="text-center">
-                            <label className="block text-sm mb-2 text-gray-400">Authenticator Code</label>
-                            <input
-                                type="text"
-                                placeholder="000 000"
-                                value={otp}
-                                onChange={e => setOtp(e.target.value)}
-                                className="w-full bg-gray-800 border-b-2 border-red-500 p-3 rounded-none text-center text-2xl tracking-[0.5em] focus:outline-none"
-                                maxLength={6}
-                                required
-                                autoFocus
-                            />
-                        </div>
-                        <button type="submit" className="w-full bg-red-600 hover:bg-red-700 text-white p-3 rounded font-bold tracking-wider">
-                            AUTHENTICATE
-                        </button>
-                    </form>
-                )}
-            </div>
-        </div>
-    );
+  return (
+    <div className="grid min-h-screen place-items-center bg-navy p-4">
+      <div className="w-full max-w-md rounded-xl bg-white p-7 sm:p-9">
+        <h1 className="title mb-5">Deck admin</h1>
+        {error && <p role="alert" className="notice mb-5">{error}</p>}
+        {!loginToken ? (
+          <form key="password" onSubmit={checkPassword} className="space-y-5">
+            <label className="block"><span className="label">Email</span><input name="email" type="email" autoComplete="username" required className="field" /></label>
+            <label className="block"><span className="label">Password</span><input name="password" type="password" autoComplete="current-password" required className="field" /></label>
+            <button disabled={busy} className="btn btn-main w-full">Continue</button>
+          </form>
+        ) : (
+          <form key="code" onSubmit={checkCode} className="space-y-5">
+            {qrCode && (
+              <div>
+                <p>Scan this with an authenticator app. You’ll need a code from the app every time you sign in.</p>
+                <img src={qrCode} alt="QR code for your authenticator app" className="my-4 w-48" />
+                <p className="break-all text-slate">Can’t scan it? Type this key into the app: {secret}</p>
+              </div>
+            )}
+            <label className="block"><span className="label">6-digit code from your app</span><input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" required autoFocus className="field text-xl tracking-widest" /></label>
+            <button disabled={busy} className="btn btn-main w-full">Sign in</button>
+            <button type="button" onClick={() => { setLoginToken(''); setQrCode(''); setError(''); }} className="link min-h-11">Start again</button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
 }

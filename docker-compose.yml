@@ -1,102 +1,59 @@
-version: "3.8"
-
 services:
   postgres:
-    image: postgres:15-alpine
-    container_name: deck-postgres
+    image: postgres:16-alpine
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: deck-store
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql
-    networks:
-      - deck-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d deck-store"]
+      interval: 3s
+      retries: 20
     restart: unless-stopped
-
-  redis:
-    image: redis:7-alpine
-    container_name: deck-redis
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    networks:
-      - deck-network
-    restart: unless-stopped
-    command: redis-server --appendonly yes
 
   backend:
     build:
-      context: ./apps/backend
-      dockerfile: Dockerfile
-    container_name: deck-backend
+      context: .
+      dockerfile: apps/backend/Dockerfile
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_healthy
     environment:
-      NODE_ENV: development
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/deck-store
-      REDIS_URL: redis://redis:6379
+      FRONTEND_URL: http://localhost:3000
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:?set ADMIN_JWT_SECRET in .env}
-      COOKIE_SECRET: ${COOKIE_SECRET:-your_super_secret_cookie_key_here}
-      STORE_URL: http://localhost:3000
-      ADMIN_URL: http://localhost:9000
-      STRIPE_API_KEY: ${STRIPE_API_KEY}
-      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
-      S3_URL: ${S3_URL:-https://s3.amazonaws.com}
-      S3_BUCKET: ${S3_BUCKET:-deck-store}
-      S3_REGION: ${S3_REGION:-us-east-1}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
-      RESEND_API_KEY: ${RESEND_API_KEY}
-      FROM_EMAIL: ${FROM_EMAIL:-noreply@deckclothing.com}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+    # The seed only adds products to an empty shop
+    command: sh -c "npx prisma migrate deploy && node dist/seed.js && exec node dist/index.js"
     ports:
-      - "9000:9000"
-    volumes:
-      - ./apps/backend:/app
-      - /app/node_modules
-    networks:
-      - deck-network
+      - "4000:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      retries: 20
     restart: unless-stopped
-    command: >
-      sh -c "npm install && npm run build && npm run dev"
 
   frontend:
     build:
-      context: ./apps/frontend
-      dockerfile: Dockerfile
-    container_name: deck-frontend
+      context: .
+      dockerfile: apps/frontend/Dockerfile
+      args:
+        NEXT_PUBLIC_RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
     depends_on:
-      - backend
-    environment:
-      NODE_ENV: development
-      NEXT_PUBLIC_MEDUSA_BACKEND_URL: http://localhost:9000
-      NEXT_PUBLIC_STRIPE_KEY: ${NEXT_PUBLIC_STRIPE_KEY}
-      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}
-      NEXT_PUBLIC_STORE_URL: http://localhost:3000
+      backend:
+        condition: service_healthy
     ports:
       - "3000:3000"
-    volumes:
-      - ./apps/frontend:/app
-      - /app/node_modules
-      - /app/.next
-    networks:
-      - deck-network
     restart: unless-stopped
-    command: >
-      sh -c "npm install && npm run dev"
 
 volumes:
   postgres_data:
-    driver: local
-  redis_data:
-    driver: local
-
-networks:
-  deck-network:
-    driver: bridge

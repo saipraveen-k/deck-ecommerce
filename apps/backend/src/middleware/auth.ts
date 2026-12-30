@@ -18,7 +18,7 @@ export const authenticate = async (req: AuthRequest, res: Response, next: NextFu
         req.user = decoded;
         next();
     } catch (error) {
-        return res.status(403).json({ message: 'Invalid or expired token' });
+        return res.status(401).json({ message: 'Your session has ended. Sign in again.' });
     }
 };
 
@@ -43,6 +43,6 @@ export const authenticateAdmin = async (req: AuthRequest, res: Response, next: N
         req.user = user;
         next();
     } catch (error) {
-        return res.status(403).json({ message: 'Invalid admin token' });
+        return res.status(401).json({ message: 'Your admin session has ended. Sign in again.' });
     }
 };

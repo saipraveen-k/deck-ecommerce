@@ -7,14 +7,31 @@ import { AuthRequest } from '../middleware/auth';
 // Ties a Razorpay order to ours, so one payment can't be used for another order.
 const receiptFor = (orderId: number) => `order_${orderId}`;
 
+const ADDRESS_FIELDS = ['name', 'phone', 'addressLine', 'city', 'state', 'pincode'] as const;
+type AddressInput = Record<(typeof ADDRESS_FIELDS)[number], string>;
+
+// Returns the cleaned address, or a message saying what to correct.
+const readAddress = (input: any): AddressInput | string => {
+    const address = {} as AddressInput;
+    for (const field of ADDRESS_FIELDS) {
+        const value = typeof input?.[field] === 'string' ? input[field].trim() : '';
+        if (!value || value.length > 200) return 'Fill in every address field';
+        address[field] = value;
+    }
+    address.phone = address.phone.replace(/[\s-]/g, '').replace(/^(\+91|0)(?=\d{10}$)/, '');
+    if (!/^[6-9]\d{9}$/.test(address.phone)) return 'Enter a 10-digit Indian mobile number';
+    if (!/^[1-9]\d{5}$/.test(address.pincode)) return 'Enter a 6-digit PIN code';
+    return address;
+};
+
 // Create Order (Initialize logic)
 export const createOrder = async (req: AuthRequest, res: Response) => {
     try {
         const userId = req.user.userId;
-        const { addressId } = req.body;
+        const { address: addressInput } = req.body;
 
-        const address = await prisma.address.findFirst({ where: { id: Number(addressId), userId } });
-        if (!address) return res.status(400).json({ message: 'Choose one of your saved addresses' });
+        const shipTo = readAddress(addressInput);
+        if (typeof shipTo === 'string') return res.status(400).json({ message: shipTo });
 
         // Fetch Cart
         const cart = await prisma.cart.findUnique({
@@ -31,11 +48,16 @@ export const createOrder = async (req: AuthRequest, res: Response) => {
             totalAmount += Number(item.variant.price) * item.quantity;
         });
 
+        // Reuse the customer's saved copy of this address, or save it now
+        const address =
+            (await prisma.address.findFirst({ where: { ...shipTo, userId } })) ??
+            (await prisma.address.create({ data: { ...shipTo, userId } }));
+
         // Create Order in DB (PENDING)
         const order = await prisma.order.create({
             data: {
                 userId,
-                addressId: Number(addressId),
+                addressId: address.id,
                 totalAmount: totalAmount,
                 paymentStatus: 'PENDING',
                 orderStatus: 'PENDING',
@@ -140,7 +162,7 @@ export const getOrderHistory = async (req: AuthRequest, res: Response) => {
         const orders = await prisma.order.findMany({
             where: { userId },
             orderBy: { createdAt: 'desc' },
-            include: { items: { include: { variant: { include: { product: true } } } } }
+            include: { items: { include: { variant: { include: { product: { include: { images: true } } } } } } }
         });
         res.json(orders);
     } catch (error) {

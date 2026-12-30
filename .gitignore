@@ -64,7 +64,6 @@ jspm_packages/
 
 # Gatsby files
 .cache/
-public
 
 # Storybook build outputs
 .out
@@ -93,9 +92,6 @@ pids
 # OS
 .DS_Store
 Thumbs.db
-
-# Docker
-.dockerignore
 
 # Medusa specific
 medusa-db/
