@@ -1,18 +1,21 @@
 import { Request, Response } from 'express';
+import { Prisma, ProductStatus } from '@prisma/client';
 import prisma from '../lib/prisma';
-// import { io } from '../app'; // Removed to avoid circular dependency, using req.io instead
+
+const withDetails = {
+    variants: { orderBy: { id: 'asc' as const } },
+    images: { orderBy: { position: 'asc' as const } }
+};
+const lowestPrice = (p: { variants: { price: unknown }[] }) => Math.min(...p.variants.map((v) => Number(v.price)));
 
 // Public: Get all products with filters
 export const getProducts = async (req: Request, res: Response) => {
     try {
         const { category, gender, search, sort } = req.query;
 
-        const where: any = {
-            status: 'ACTIVE'
-        };
-
-        if (category) where.categoryId = Number(category); // Assuming categoryId is Int
-        if (gender) where.gender = String(gender);
+        const where: Prisma.ProductWhereInput = { status: 'ACTIVE' };
+        if (category) where.categoryId = Number(category) || 0;
+        if (gender) where.gender = { equals: String(gender), mode: 'insensitive' };
         if (search) {
             where.OR = [
                 { name: { contains: String(search), mode: 'insensitive' } },
@@ -20,23 +23,38 @@ export const getProducts = async (req: Request, res: Response) => {
             ];
         }
 
-        const orderBy: any = {};
-        if (sort === 'price_asc') orderBy.variants = { _min: { price: 'asc' } }; // Simplified, might need complex sorting
-        else if (sort === 'price_desc') orderBy.variants = { _max: { price: 'desc' } };
-        else orderBy.createdAt = 'desc';
-
-        const products = await prisma.product.findMany({
-            where,
-            include: {
-                variants: true,
-                images: true
-            },
-            orderBy
-        });
+        const products = await prisma.product.findMany({ where, include: withDetails, orderBy: { createdAt: 'desc' } });
+        // Prices belong to the variants, so the database can't sort products by them
+        if (sort === 'price_asc') products.sort((a, b) => lowestPrice(a) - lowestPrice(b));
+        if (sort === 'price_desc') products.sort((a, b) => lowestPrice(b) - lowestPrice(a));
 
         res.json(products);
     } catch (error) {
-        res.status(500).json({ message: 'Error fetching products', error });
+        res.status(500).json({ message: 'Error fetching products' });
+    }
+};
+
+// Admin: every product, drafts included
+export const getAdminProducts = async (_req: Request, res: Response) => {
+    try {
+        res.json(await prisma.product.findMany({ include: withDetails, orderBy: { createdAt: 'desc' } }));
+    } catch (error) {
+        res.status(500).json({ message: 'Error fetching products' });
+    }
+};
+
+// Admin: paid sales and today's orders
+export const getStats = async (_req: Request, res: Response) => {
+    try {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const [paid, ordersToday] = await Promise.all([
+            prisma.order.aggregate({ where: { paymentStatus: 'PAID' }, _sum: { totalAmount: true }, _count: true }),
+            prisma.order.count({ where: { paymentStatus: 'PAID', createdAt: { gte: today } } })
+        ]);
+        res.json({ sales: Number(paid._sum.totalAmount ?? 0), paidOrders: paid._count, ordersToday });
+    } catch (error) {
+        res.status(500).json({ message: 'Error fetching sales' });
     }
 };
 
@@ -44,13 +62,9 @@ export const getProducts = async (req: Request, res: Response) => {
 export const getProductById = async (req: Request, res: Response) => {
     try {
         const { id } = req.params;
-        const product = await prisma.product.findUnique({
-            where: { id: Number(id) },
-            include: {
-                variants: true,
-                images: true,
-                reviews: true
-            }
+        const product = await prisma.product.findFirst({
+            where: { id: Number(id) || 0, status: 'ACTIVE' },
+            include: withDetails
         });
 
         if (!product) return res.status(404).json({ message: 'Product not found' });
@@ -69,7 +83,7 @@ export const createProduct = async (req: Request, res: Response) => {
         const product = await prisma.$transaction(async (tx) => {
             const newProduct = await tx.product.create({
                 data: {
-                    name, description, categoryId: Number(categoryId), brand, gender, status: 'DRAFT'
+                    name, description, categoryId: categoryId ? Number(categoryId) : null, brand, gender, status: 'DRAFT'
                 }
             });
 
@@ -115,7 +129,10 @@ export const createProduct = async (req: Request, res: Response) => {
         res.status(201).json(product);
     } catch (error) {
         console.error(error);
-        res.status(500).json({ message: 'Error creating product', error });
+        if ((error as { code?: string }).code === 'P2002') {
+            return res.status(409).json({ message: 'One of these SKUs is already in use' });
+        }
+        res.status(500).json({ message: 'Error creating product' });
     }
 }
 
@@ -123,6 +140,9 @@ export const createProduct = async (req: Request, res: Response) => {
 export const updateStock = async (req: Request, res: Response) => {
     try {
         const { variantId, stock } = req.body;
+        if (!Number.isInteger(stock) || stock < 0) {
+            return res.status(400).json({ message: 'Stock must be a whole number, 0 or more' });
+        }
 
         const variant = await prisma.productVariant.update({
             where: { id: Number(variantId) },
@@ -130,12 +150,7 @@ export const updateStock = async (req: Request, res: Response) => {
             include: { product: true }
         });
 
-        // Real-time update
-        // Need to cast req to access io if not imported, but we imported 'io' from app.ts (circular dependency risk? app.ts imports routes...)
-        // Better to access io from req.app.get('io') or similar if circular dependency occurs.
-        // But here we use 'io' exported from app.ts. If app.ts imports this file -> circular.
-        // Solution: pass io in req by middleware (done in app.ts).
-
+        // Tell every open product page straight away
         const socketIo = (req as any).io;
         if (socketIo) {
             socketIo.emit('stockUpdated', {
@@ -155,7 +170,8 @@ export const updateStock = async (req: Request, res: Response) => {
 export const updateProductStatus = async (req: Request, res: Response) => {
     try {
         const { id } = req.params;
-        const { status } = req.body; // ACTIVE, INACTIVE, DRAFT
+        const { status } = req.body;
+        if (!(status in ProductStatus)) return res.status(400).json({ message: 'Unknown status' });
 
         const product = await prisma.product.update({
             where: { id: Number(id) },

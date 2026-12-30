@@ -1,157 +1,126 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
+import toast from 'react-hot-toast';
 import io from 'socket.io-client';
 import api from '@/lib/api';
-import Header from '@/components/Header';
-import { useAuthStore } from '@/store/useAuthStore';
-
-interface Variant {
-    id: number;
-    size: string;
-    color: string;
-    stock: number;
-    price: string;
-}
-
-interface Product {
-    id: number;
-    name: string;
-    description: string;
-    images: { imageUrl: string }[];
-    variants: Variant[];
-}
+import { messageFrom, type Product, type Variant } from '@/lib/shop';
+import { Price, ProductImage } from '@/components/ProductCard';
+import { useCart } from '@/store/cart';
+import { useSession } from '@/store/useAuthStore';
 
 export default function ProductDetails() {
-    const { id } = useParams();
-    const [product, setProduct] = useState<Product | null>(null);
-    const [selectedVariant, setSelectedVariant] = useState<Variant | null>(null);
-    const [loading, setLoading] = useState(true);
-    const { isAuthenticated } = useAuthStore();
+  const { id } = useParams();
+  const router = useRouter();
+  const { signedIn } = useSession();
+  const refreshCart = useCart((s) => s.refresh);
+  const [product, setProduct] = useState<Product | null>(null);
+  const [error, setError] = useState('');
+  const [color, setColor] = useState('');
+  const [size, setSize] = useState('');
+  const [adding, setAdding] = useState(false);
 
-    useEffect(() => {
-        const fetchProduct = async () => {
-            try {
-                const res = await api.get(`/products/${id}`);
-                setProduct(res.data);
-                if (res.data.variants.length > 0) {
-                    setSelectedVariant(res.data.variants[0]);
-                }
-            } catch (e) {
-                console.error('Error fetching product');
-            } finally {
-                setLoading(false);
-            }
-        };
+  useEffect(() => {
+    api.get(`/products/${id}`)
+      .then((res) => { setProduct(res.data); setColor(res.data.variants[0]?.color ?? ''); })
+      .catch((e) => setError(messageFrom(e, 'This product didn’t load. Refresh the page to try again.')));
 
-        fetchProduct();
+    // Stock changes show up while the page is open
+    const socket = io(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000');
+    socket.on('stockUpdated', (data: { productId: number; variantId: number; newStock: number }) => {
+      if (data.productId !== Number(id)) return;
+      const update = (v: Variant) => (v.id === data.variantId ? { ...v, stock: data.newStock } : v);
+      setProduct((prev) => prev && { ...prev, variants: prev.variants.map(update) });
+    });
+    return () => { socket.disconnect(); };
+  }, [id]);
 
-        // Real-time Stock Updates
-        const socket = io(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000');
-
-        socket.on('stockUpdated', (data: any) => {
-            if (data.productId === Number(id)) {
-                setProduct(prev => {
-                    if (!prev) return null;
-                    const updatedVariants = prev.variants.map(v =>
-                        v.id === data.variantId ? { ...v, stock: data.newStock } : v
-                    );
-
-                    // Also update selected variant if it matches
-                    setSelectedVariant(prevSel =>
-                        prevSel?.id === data.variantId ? { ...prevSel, stock: data.newStock } : prevSel
-                    );
-
-                    return { ...prev, variants: updatedVariants };
-                });
-            }
-        });
-
-        return () => {
-            socket.disconnect();
-        };
-    }, [id]);
-
-    const addToCart = async () => {
-        if (!isAuthenticated) {
-            alert('Please login to add to cart');
-            return;
-        }
-        if (!selectedVariant) return;
-        if (selectedVariant.stock <= 0) {
-            alert('Out of stock');
-            return;
-        }
-
-        try {
-            await api.post('/cart/add', { variantId: selectedVariant.id, quantity: 1 });
-            alert('Added to cart');
-        } catch (e) {
-            alert('Failed to add to cart');
-        }
-    };
-
-    if (loading || !product) return <div className="p-20 text-center">Loading...</div>;
-
+  if (error) {
     return (
-        <div className="min-h-screen bg-white text-black">
-            <Header />
-
-            <div className="container mx-auto px-4 py-8 grid grid-cols-1 md:grid-cols-2 gap-12">
-                {/* Images */}
-                <div className="space-y-4">
-                    {product.images.map((img, idx) => (
-                        <div key={idx} className="aspect-[3/4] bg-gray-100 overflow-hidden">
-                            <img src={img.imageUrl} alt={product.name} className="w-full h-full object-cover" />
-                        </div>
-                    ))}
-                </div>
-
-                {/* Details - Sticky on Desktop */}
-                <div className="md:sticky md:top-24 h-fit">
-                    <h1 className="text-3xl font-black italic uppercase tracking-tighter mb-2">{product.name}</h1>
-                    <p className="text-xl font-mono mb-6">₹{selectedVariant?.price}</p>
-
-                    <p className="text-gray-600 mb-8 leading-relaxed">{product.description}</p>
-
-                    {/* Variants */}
-                    <div className="mb-8">
-                        <h3 className="text-xs font-bold uppercase tracking-widest mb-3">Select Size</h3>
-                        <div className="flex flex-wrap gap-3">
-                            {product.variants.map(variant => (
-                                <button
-                                    key={variant.id}
-                                    onClick={() => setSelectedVariant(variant)}
-                                    disabled={variant.stock === 0}
-                                    className={`px-6 py-3 border font-bold text-sm transition-all
-                                ${selectedVariant?.id === variant.id ? 'bg-black text-white border-black' : 'bg-white text-black border-gray-300 hover:border-black'}
-                                ${variant.stock === 0 ? 'opacity-50 cursor-not-allowed decoration-line-through' : ''}
-                            `}
-                                >
-                                    {variant.size}
-                                    {variant.stock < 5 && variant.stock > 0 && <span className="text-xs ml-1 text-red-500">Only {variant.stock} left!</span>}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    {/* Add to Cart */}
-                    <button
-                        onClick={addToCart}
-                        disabled={!selectedVariant || selectedVariant.stock === 0}
-                        className="w-full bg-red-600 text-white py-4 font-black uppercase tracking-widest hover:bg-red-700 disabled:bg-gray-400 transition-colors shadow-lg"
-                    >
-                        {selectedVariant?.stock === 0 ? 'Out of Stock' : 'Add to Cart'}
-                    </button>
-
-                    {/* Additional Info */}
-                    <div className="mt-8 border-t pt-6 space-y-4 text-xs text-gray-500">
-                        <p>Free shipping on orders over ₹2000</p>
-                        <p>14 days easy return policy</p>
-                    </div>
-                </div>
-            </div>
-        </div>
+      <div className="wrap py-16">
+        <h1 className="title">{error}</h1>
+        <p className="mt-3"><Link href="/" className="link">See everything in the shop</Link></p>
+      </div>
     );
+  }
+  if (!product) {
+    return <div role="status" className="wrap grid gap-10 py-10 md:grid-cols-2"><div className="aspect-[4/5] animate-pulse rounded-lg bg-mist" /><span className="sr-only">Loading</span></div>;
+  }
+
+  const colors = [...new Set(product.variants.map((v) => v.color))];
+  const sizes = product.variants.filter((v) => v.color === color);
+  const selected = sizes.find((v) => v.size === size);
+  const shown = selected ?? sizes[0];
+  const soldOut = product.variants.every((v) => v.stock <= 0);
+
+  const addToCart = async () => {
+    if (!selected) return;
+    if (!signedIn) {
+      toast('Sign in to start a cart');
+      router.push(`/deck-login?next=/product/${product.id}`);
+      return;
+    }
+    setAdding(true);
+    try {
+      await api.post('/cart/add', { variantId: selected.id, quantity: 1 });
+      await refreshCart();
+      toast.success('Added to cart');
+    } catch (e) {
+      toast.error(messageFrom(e, 'That didn’t go in your cart. Try again.'));
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  return (
+    <div className="wrap grid gap-8 py-8 md:grid-cols-[1.15fr_1fr] md:gap-14">
+      <div className="space-y-4">
+        {(product.images.length ? product.images : [{ imageUrl: '' }]).map((image, i) => (
+          <ProductImage key={i} product={{ images: image.imageUrl ? [image] : [] }} className="rounded-lg" />
+        ))}
+      </div>
+
+      <div className="h-fit md:sticky md:top-28">
+        <h1 className="text-balance text-3xl font-extrabold leading-tight sm:text-4xl" style={{ fontStretch: '112%' }}>{product.name}</h1>
+        {shown && <p className="mt-3 text-xl"><Price {...shown} /></p>}
+        <p className="mt-5 max-w-prose leading-relaxed text-slate">{product.description}</p>
+
+        <fieldset className="mt-8">
+          <legend className="mb-2 font-semibold">Colour{colors.length === 1 && <span className="font-normal text-slate"> {color}</span>}</legend>
+          {colors.length > 1 && (
+            <div className="flex flex-wrap gap-2">
+              {colors.map((name) => (
+                <label key={name} className="option">
+                  <input type="radio" name="color" checked={name === color} onChange={() => { setColor(name); setSize(''); }} className="sr-only" />{name}
+                </label>
+              ))}
+            </div>
+          )}
+        </fieldset>
+
+        <fieldset className="mt-6">
+          <legend className="mb-2 font-semibold">Size</legend>
+          <div className="flex flex-wrap gap-2">
+            {sizes.map((v) => (
+              <label key={v.id} className="option">
+                <input type="radio" name="size" checked={v.size === size} disabled={v.stock <= 0} onChange={() => setSize(v.size)} className="sr-only" />
+                {v.size}{v.stock <= 0 && <span className="sr-only">, sold out</span>}
+              </label>
+            ))}
+          </div>
+          <p aria-live="polite" className="mt-3 min-h-6 text-slate">
+            {selected && selected.stock <= 5 && selected.stock > 0 && `Only ${selected.stock} left in ${selected.size}`}
+            {selected && selected.stock <= 0 && `${selected.size} just sold out`}
+          </p>
+        </fieldset>
+
+        <button onClick={addToCart} disabled={!selected || selected.stock <= 0 || adding} className="btn btn-main mt-3 w-full">
+          {soldOut ? 'Sold out' : !selected ? 'Choose a size' : adding ? 'Adding…' : 'Add to cart'}
+        </button>
+        <p className="mt-4 text-slate">Delivery is free on every order.</p>
+      </div>
+    </div>
+  );
 }

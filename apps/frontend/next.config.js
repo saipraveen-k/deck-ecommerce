@@ -1,15 +1,10 @@
+const path = require('path');
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
-  typescript: {
-    ignoreBuildErrors: true,
-  },
-  images: {
-    domains: ['via.placeholder.com'],
-  },
-}
+  // The Docker image only needs the files the server uses
+  ...(process.env.STANDALONE && { output: 'standalone', outputFileTracingRoot: path.join(__dirname, '../..') }),
+};
 
-module.exports = nextConfig
+module.exports = nextConfig;

@@ -1,111 +1,76 @@
-# DECK. E-Commerce
+# Deck
 
-A premium, scalable clothing brand e-commerce platform built with **Next.js**, **Express.js**, and **PostgreSQL**.
+A clothing shop you can run yourself: a Next.js storefront, an Express API, PostgreSQL, and Razorpay checkout.
 
-## 🏗️ Architecture
+![The Deck home page: a marigold chore jacket and navy trousers on striped deckchair canvas](docs/home.jpg)
 
-- **Frontend**: Next.js 14 (App Router) + Tailwind CSS + Lucide Icons
-- **Backend**: Express.js + Prisma ORM + Socket.io
-- **Database**: PostgreSQL
-- **Authentication**: Custom JWT (HTTP-only cookies) + Two-Factor Authentication (2FA) for Admins
-- **Payments**: Razorpay Integration
-- **Real-time**: Socket.io for instant stock updates
-- **Security**:
-    - **Admin 2FA**: Google Authenticator (TOTP)
-    - **Hidden Admin Route**: Access via `CTRL + ALT + A` or `/deck-control`
-    - **Password Hashing**: Bcrypt
+## What it does
 
-## 🚀 Features
+**For customers**
+- Browse by department, search, and sort by price
+- Pick a colour and size, with sold-out sizes marked and stock updated live while the page is open
+- Keep a cart in their account, check out with Razorpay, and see past orders
 
-### Customer
-- **Authentication**: Register/Login, Profile Management.
-- **Shopping**: Product browsing with filters, Variant selection (Size/Color).
-- **Cart**: Add/Remove items, Update quantity.
-- **Checkout**: Razorpay payment integration (Test Mode).
-- **Orders**: Order history tracking.
+**For the shop**
+- Admin dashboard with paid sales, products, stock and an add-a-product form
+- Admin sign-in with a password and an authenticator app
 
-### Admin
-- **Hidden Access**: Secret key combination (`CTRL + ALT + A`) or hidden route.
-- **Security**: 2FA protected dashboard.
-- **Dashboard**: Sales overview, Order stats.
-- **Inventory**: Real-time stock management (updates frontend instantly).
-- **Product Management**: Create products, manage variants.
+| Choosing a size | The cart | The admin dashboard |
+| --- | --- | --- |
+| ![Product page with sizes](docs/product.jpg) | ![Cart with one shirt](docs/cart.jpg) | ![Dashboard with stock for each size](docs/admin.jpg) |
 
-## �️ Project Structure
+The clothes are drawn as SVGs for this project, so there are no stock photos to license.
+
+## Run it with Docker
 
 ```bash
-deck-ecommerce/
-├── apps/
-│   ├── frontend/          # Next.js 14 App Router
-│   │   ├── src/app/       # Pages (Home, Product, Cart, Admin)
-│   │   └── src/store/     # Zustand State (Auth)
-│   └── backend/           # Express + Prisma
-│       ├── src/controllers/
-│       ├── src/routes/
-│       └── prisma/        # Database Schema
-├── package.json
-└── README.md
+cp .env.example .env    # then fill in JWT_SECRET and ADMIN_JWT_SECRET
+docker compose up --build
 ```
 
-## ⚡ Quick Start
+Open http://localhost:3000. The shop starts with eight sample products.
 
-### 1. Prerequisites
-- Node.js 18+
-- PostgreSQL Database
-- Razorpay Test Credentials (Optional for payment testing)
+## Run it without Docker
 
-### 2. Setup Backend
+You need Node.js 20.19 or newer and PostgreSQL.
 
 ```bash
-cd apps/backend
-
-# Install Dependencies
 npm install
-
-# Configure Environment
-cp .env.example .env
-# Update .env with your PostgreSQL DATABASE_URL
-
-# Run Migrations & Seed
-npx prisma migrate dev --name init
-
-# Start Server
-npm start
+cp apps/backend/.env.example apps/backend/.env              # fill in DATABASE_URL and the two secrets
+cp apps/frontend/.env.local.example apps/frontend/.env.local
+npm run setup    # creates the tables and sample products
+npm run dev      # shop on :3000, API on :4000
 ```
 
-### 3. Setup Frontend
+[QUICK_START.md](QUICK_START.md) walks through the same steps in more detail.
+
+## Admin
+
+Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12 characters or more) before `npm run setup` or the first `docker compose up`. Then open `/deck-control`, or press `Ctrl+Alt+A` on the sign-in page. The first sign-in shows a QR code to scan with an authenticator app.
+
+## Payments
+
+Add a Razorpay key pair to the settings files to take payments. Test keys start with `rzp_test_`. Without keys, everything works up to the Pay button.
+
+The server works out the total from its own prices, checks Razorpay's signature, and makes sure each payment belongs to the order it's for.
+
+## How it's put together
+
+```
+apps/
+  frontend/   Next.js 16, Tailwind CSS, Zustand
+  backend/    Express 5, Prisma, Socket.IO
+    prisma/   tables and migrations
+    test/     API tests, run against a real PostgreSQL
+```
+
+If the shop and the API run on different sites (not just different subdomains), browsers won't send the sign-in cookie. Put them on the same domain, such as `shop.example.com` and `api.example.com`.
+
+## Checks
 
 ```bash
-cd apps/frontend
-
-# Install Dependencies
-npm install
-
-# Start Dev Server
-npm run dev
+npm run lint
+npm test         # the API tests need DATABASE_URL and `npm run setup` first
 ```
 
-### 4. Admin Access
-- Go to `http://localhost:3000/deck-login`
-- Press `CTRL + ALT + A` OR enter password `#deckmaster`
-- You will be redirected to `/deck-control`
-- **Initial Setup**: Create a user with `role: 'ADMIN'` in database manually (or use seed script if available)
-- Login -> Setup 2FA -> Access Dashboard
-
-## � Environment Variables
-
-**Backend (`apps/backend/.env`)**
-```env
-DATABASE_URL="postgresql://user:password@localhost:5432/deck_db?schema=public"
-JWT_SECRET="your_jwt_secret"
-ADMIN_JWT_SECRET="your_admin_secret"
-FRONTEND_URL="http://localhost:3000"
-RAZORPAY_KEY_ID="rzp_test_..."
-RAZORPAY_KEY_SECRET="your_rzp_secret"
-```
-
-**Frontend (`apps/frontend/.env.local`)**
-```env
-NEXT_PUBLIC_API_URL="http://localhost:4000"
-NEXT_PUBLIC_RAZORPAY_KEY_ID="rzp_test_..."
-```
+GitHub Actions runs both on every pull request, then builds the Docker images and starts the whole shop.

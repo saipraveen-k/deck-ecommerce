@@ -1,78 +1,23 @@
 import { create } from 'zustand';
+import api from '@/lib/api';
+import type { LineItem } from '@/lib/shop';
 
-export interface CartItem {
-  id: string;
-  variantId: string;
-  title: string;
-  price: number;
-  quantity: number;
-  image?: string;
-  size?: string;
-  color?: string;
+interface CartState {
+  /** null until the cart has loaded */
+  items: LineItem[] | null;
+  refresh: () => Promise<void>;
+  clear: () => void;
 }
 
-interface CartStore {
-  items: CartItem[];
-  isOpen: boolean;
-  addItem: (item: CartItem) => void;
-  removeItem: (id: string) => void;
-  updateQuantity: (id: string, quantity: number) => void;
-  clearCart: () => void;
-  toggleCart: () => void;
-  getTotalPrice: () => number;
-  getTotalItems: () => number;
-}
-
-export const useCartStore = create<CartStore>((set, get) => ({
-  items: [],
-  isOpen: false,
-
-  addItem: (item: CartItem) => {
-    const { items } = get();
-    const existingItem = items.find((i) => i.id === item.id);
-
-    if (existingItem) {
-      set({
-        items: items.map((i) =>
-          i.id === item.id
-            ? { ...i, quantity: i.quantity + item.quantity }
-            : i
-        ),
-      });
-    } else {
-      set({ items: [...items, item] });
-    }
+export const useCart = create<CartState>((set) => ({
+  items: null,
+  refresh: async () => {
+    const { data } = await api.get('/cart');
+    set({ items: data.items ?? [] });
   },
-
-  removeItem: (id: string) => {
-    set({ items: get().items.filter((item) => item.id !== id) });
-  },
-
-  updateQuantity: (id: string, quantity: number) => {
-    if (quantity <= 0) {
-      get().removeItem(id);
-    } else {
-      set({
-        items: get().items.map((item) =>
-          item.id === id ? { ...item, quantity } : item
-        ),
-      });
-    }
-  },
-
-  clearCart: () => {
-    set({ items: [] });
-  },
-
-  toggleCart: () => {
-    set({ isOpen: !get().isOpen });
-  },
-
-  getTotalPrice: () => {
-    return get().items.reduce((total, item) => total + item.price * item.quantity, 0);
-  },
-
-  getTotalItems: () => {
-    return get().items.reduce((total, item) => total + item.quantity, 0);
-  },
+  clear: () => set({ items: null }),
 }));
+
+export const countItems = (items: LineItem[] | null) => (items ?? []).reduce((n, i) => n + i.quantity, 0);
+export const cartTotal = (items: LineItem[] | null) =>
+  (items ?? []).reduce((sum, i) => sum + Number(i.variant.price) * i.quantity, 0);

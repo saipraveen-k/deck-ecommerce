@@ -4,11 +4,34 @@ import razorpay from '../config/razorpay';
 import crypto from 'crypto';
 import { AuthRequest } from '../middleware/auth';
 
+// Ties a Razorpay order to ours, so one payment can't be used for another order.
+const receiptFor = (orderId: number) => `order_${orderId}`;
+
+const ADDRESS_FIELDS = ['name', 'phone', 'addressLine', 'city', 'state', 'pincode'] as const;
+type AddressInput = Record<(typeof ADDRESS_FIELDS)[number], string>;
+
+// Returns the cleaned address, or a message saying what to correct.
+const readAddress = (input: any): AddressInput | string => {
+    const address = {} as AddressInput;
+    for (const field of ADDRESS_FIELDS) {
+        const value = typeof input?.[field] === 'string' ? input[field].trim() : '';
+        if (!value || value.length > 200) return 'Fill in every address field';
+        address[field] = value;
+    }
+    address.phone = address.phone.replace(/[\s-]/g, '').replace(/^(\+91|0)(?=\d{10}$)/, '');
+    if (!/^[6-9]\d{9}$/.test(address.phone)) return 'Enter a 10-digit Indian mobile number';
+    if (!/^[1-9]\d{5}$/.test(address.pincode)) return 'Enter a 6-digit PIN code';
+    return address;
+};
+
 // Create Order (Initialize logic)
 export const createOrder = async (req: AuthRequest, res: Response) => {
     try {
         const userId = req.user.userId;
-        const { addressId } = req.body;
+        const { address: addressInput } = req.body;
+
+        const shipTo = readAddress(addressInput);
+        if (typeof shipTo === 'string') return res.status(400).json({ message: shipTo });
 
         // Fetch Cart
         const cart = await prisma.cart.findUnique({
@@ -25,19 +48,16 @@ export const createOrder = async (req: AuthRequest, res: Response) => {
             totalAmount += Number(item.variant.price) * item.quantity;
         });
 
-        // Initialize Razorpay Order
-        const razorpayOrder = await razorpay.orders.create({
-            amount: totalAmount * 100, // Amount in paise
-            currency: 'INR',
-            receipt: `order_${Date.now()}`,
-            payment_capture: true
-        });
+        // Reuse the customer's saved copy of this address, or save it now
+        const address =
+            (await prisma.address.findFirst({ where: { ...shipTo, userId } })) ??
+            (await prisma.address.create({ data: { ...shipTo, userId } }));
 
         // Create Order in DB (PENDING)
         const order = await prisma.order.create({
             data: {
                 userId,
-                addressId: Number(addressId),
+                addressId: address.id,
                 totalAmount: totalAmount,
                 paymentStatus: 'PENDING',
                 orderStatus: 'PENDING',
@@ -49,6 +69,14 @@ export const createOrder = async (req: AuthRequest, res: Response) => {
                     }))
                 }
             }
+        });
+
+        // Initialize Razorpay Order
+        const razorpayOrder = await razorpay.orders.create({
+            amount: Math.round(totalAmount * 100), // Amount in paise
+            currency: 'INR',
+            receipt: receiptFor(order.id),
+            payment_capture: true
         });
 
         res.json({ order, razorpayOrderId: razorpayOrder.id, amount: razorpayOrder.amount });
@@ -72,13 +100,21 @@ export const verifyPayment = async (req: AuthRequest, res: Response) => {
             return res.status(400).json({ message: 'Invalid payment signature' });
         }
 
-        // Update Order to PAID
-        const order = await prisma.order.update({
+        const razorpayOrder = await razorpay.orders.fetch(razorpayOrderId);
+        if (razorpayOrder.receipt !== receiptFor(Number(orderId))) {
+            return res.status(400).json({ message: 'This payment is for a different order' });
+        }
+
+        // Only a pending order of this user can become paid, and only once.
+        const updated = await prisma.order.updateMany({
+            where: { id: Number(orderId), userId: req.user.userId, paymentStatus: 'PENDING' },
+            data: { paymentStatus: 'PAID', orderStatus: 'PROCESSING' }
+        });
+        if (updated.count === 0) {
+            return res.status(409).json({ message: 'Order not found or already paid' });
+        }
+        const order = await prisma.order.findUniqueOrThrow({
             where: { id: Number(orderId) },
-            data: {
-                paymentStatus: 'PAID',
-                orderStatus: 'PROCESSING'
-            },
             include: { items: true }
         });
 
@@ -126,7 +162,7 @@ export const getOrderHistory = async (req: AuthRequest, res: Response) => {
         const orders = await prisma.order.findMany({
             where: { userId },
             orderBy: { createdAt: 'desc' },
-            include: { items: { include: { variant: { include: { product: true } } } } }
+            include: { items: { include: { variant: { include: { product: { include: { images: true } } } } } } }
         });
         res.json(orders);
     } catch (error) {

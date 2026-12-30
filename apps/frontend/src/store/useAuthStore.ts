@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
@@ -5,7 +6,7 @@ export interface AuthUser {
   id: string | number;
   name: string;
   email: string;
-  role?: 'USER' | 'ADMIN' | string;
+  role?: string;
 }
 
 interface AuthState {
@@ -27,3 +28,12 @@ export const useAuthStore = create<AuthState>()(
     { name: 'deck-auth' },
   ),
 );
+
+const subscribe = () => () => {};
+
+/** `ready` is false until the saved sign-in has been read, so pages don't act on a guess. */
+export function useSession() {
+  const ready = useSyncExternalStore(subscribe, () => true, () => false);
+  const { user, isAuthenticated } = useAuthStore();
+  return { ready, user: ready ? user : null, signedIn: ready && isAuthenticated };
+}

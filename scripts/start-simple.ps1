@@ -7,7 +7,7 @@ try {
     $nodeVersion = node --version
     Write-Host "✅ Node.js found: $nodeVersion" -ForegroundColor Green
 } catch {
-    Write-Host "❌ Node.js is not installed. Please install Node.js 18+ first." -ForegroundColor Red
+    Write-Host "❌ Node.js is not installed. Please install Node.js 20.19+ first." -ForegroundColor Red
     exit 1
 }
 
@@ -23,10 +23,10 @@ Start-Sleep -Seconds 5
 
 # Check if backend is running
 try {
-    $response = Invoke-WebRequest -Uri "http://localhost:9000/health" -TimeoutSec 5 -ErrorAction Stop
-    Write-Host "✅ Backend is running on http://localhost:9000" -ForegroundColor Green
+    $response = Invoke-WebRequest -Uri "http://localhost:4000/health" -TimeoutSec 5 -ErrorAction Stop
+    Write-Host "✅ Backend is running on http://localhost:4000" -ForegroundColor Green
 } catch {
-    Write-Host "⏳ Backend starting up on http://localhost:9000" -ForegroundColor Yellow
+    Write-Host "⏳ Backend starting up on http://localhost:4000" -ForegroundColor Yellow
 }
 
 # Start frontend in background
@@ -52,9 +52,9 @@ Write-Host "🎉 Deck E-Commerce Store is ready!" -ForegroundColor Green
 Write-Host ""
 Write-Host "📱 Services:" -ForegroundColor Cyan
 Write-Host "   Frontend: http://localhost:3000" -ForegroundColor White
-Write-Host "   Backend:  http://localhost:9000" -ForegroundColor White
-Write-Host "   API:     http://localhost:9000/store" -ForegroundColor White
-Write-Host "   Health:  http://localhost:9000/health" -ForegroundColor White
+Write-Host "   Backend:  http://localhost:4000" -ForegroundColor White
+Write-Host "   API:     http://localhost:4000/products" -ForegroundColor White
+Write-Host "   Health:  http://localhost:4000/health" -ForegroundColor White
 Write-Host ""
 Write-Host "🛠️  Development Commands:" -ForegroundColor Cyan
 Write-Host "   Stop all:     Ctrl+C" -ForegroundColor White
@@ -67,8 +67,7 @@ Write-Host "   ✅ Shopping cart" -ForegroundColor Green
 Write-Host "   ✅ Responsive design" -ForegroundColor Green
 Write-Host "   ✅ Brand styling" -ForegroundColor Green
 Write-Host ""
-Write-Host "⚠️  Note: This is a demo mode with mock data." -ForegroundColor Yellow
-Write-Host "   For full functionality, set up PostgreSQL and Redis." -ForegroundColor Yellow
+Write-Host "⚠️  Note: The backend needs PostgreSQL and the settings in apps/backend/.env." -ForegroundColor Yellow
 Write-Host ""
 
 # Keep the script running

@@ -4,13 +4,7 @@
 -- Enable required extensions
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
--- Create custom types if needed
--- These will be created by Medusa migrations automatically
-
 -- Set timezone
 SET timezone = 'UTC';
 
--- Create indexes for better performance (will be created by Medusa)
--- These are placeholders for reference
-
-COMMIT;
+-- The tables come from the migrations in apps/backend/prisma/migrations
